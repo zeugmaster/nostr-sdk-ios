@@ -107,25 +107,22 @@ final class WebSocket: NSObject, URLSessionWebSocketDelegate {
     }
 
     private func resume() {
-        webSocketTask.receive { [weak self] result in
-            guard let self else { return }
+        let task = webSocketTask
+        task.receive { [weak self] result in
+            // A task replaced by disconnect() fails with POSIX 57 ("Socket is not connected"),
+            // which is expected. The same error on the live task means the system dropped the
+            // socket (e.g. while the app was suspended) and must not leave the relay "connected".
+            guard let self, task === self.webSocketTask else { return }
             switch result {
             case .success(let message):
                 self.subject.send(.message(message))
                 self.resume()
             case .failure(let error):
-                // Filter out "Socket is not connected" errors (POSIX error 57)
-                // These are expected after disconnect() and shouldn't be treated as errors
-                let nsError = error as NSError
-                if nsError.domain == NSPOSIXErrorDomain && nsError.code == 57 {
-                    // Socket not connected - this is expected after disconnect, ignore it
-                    return
-                }
                 self.subject.send(.error(error))
             }
         }
 
-        webSocketTask.resume()
+        task.resume()
     }
 
     // MARK: - URLSessionWebSocketDelegate
